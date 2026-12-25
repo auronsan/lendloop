@@ -1,0 +1,79 @@
+{
+  "name": "LendLoop - request notification",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Loan event webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-loan-event",
+        "responseMode": "lastNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "lendloop-loan-event"
+    },
+    {
+      "id": "2",
+      "name": "Verify HMAC + dedupe",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst secret = $env.LENDLOOP_SHARED_SECRET;\nconst item = $input.first();\nconst raw = item.binary?.data ? Buffer.from(item.binary.data.data, 'base64').toString() : JSON.stringify(item.json.body);\nconst ts = item.json.headers['x-lendloop-timestamp'];\nconst sig = item.json.headers['x-lendloop-signature'];\nif (!secret || !ts || !sig) throw new Error('Missing signature');\nif (Math.abs(Date.now() - Number(ts)) > 5 * 60 * 1000) throw new Error('Stale timestamp');\nconst expected = crypto.createHmac('sha256', secret).update(`${ts}.${raw}`).digest('hex');\nconst a = Buffer.from(expected), b = Buffer.from(String(sig));\nif (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new Error('Bad signature');\nconst payload = JSON.parse(raw);\n// Idempotency: ignore events we already processed (retries from Convex).\nconst seen = $getWorkflowStaticData('global');\nseen.keys = seen.keys || {};\nif (seen.keys[payload.eventKey]) return [{ json: { ok: true, duplicate: true } }];\nseen.keys[payload.eventKey] = Date.now();\nfor (const k of Object.keys(seen.keys)) if (Date.now() - seen.keys[k] > 7 * 864e5) delete seen.keys[k];\nreturn [{ json: { ok: true, duplicate: false, payload } }];"
+      }
+    },
+    {
+      "id": "3",
+      "name": "Notify user (mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const it = $input.first().json;\nif (it.duplicate) return [{ json: it }];\nconst p = it.payload;\nconst msgs = {\n  pending: `New request for \"${p.toolName}\" (${p.startDate} to ${p.endDate}).`,\n  approved: `Your request for \"${p.toolName}\" was approved.`,\n  declined: `Your request for \"${p.toolName}\" was declined.`,\n  returned: `\"${p.toolName}\" was marked as returned. Thank you!`,\n};\n// Mock notification: logged. Swap for an Email/Slack/Discord node using p.recipient.email.\nconsole.log(`[LendLoop notify] to=${p.recipient.name}: ${msgs[p.status]}`);\nreturn [{ json: { ok: true, notified: p.recipient.name, status: p.status } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Loan event webhook": {
+      "main": [
+        [
+          {
+            "node": "Verify HMAC + dedupe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify HMAC + dedupe": {
+      "main": [
+        [
+          {
+            "node": "Notify user (mock)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "REPLACE_WITH_ERROR_WORKFLOW_ID"
+  },
+  "active": false
+}

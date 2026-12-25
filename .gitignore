@@ -1,0 +1,7 @@
+node_modules
+.next
+.env*
+!.env.example
+.convex
+n8n_data
+next-env.d.ts

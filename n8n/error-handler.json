@@ -1,0 +1,46 @@
+{
+  "name": "LendLoop - error handler",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "2",
+      "name": "Log failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const e = $input.first().json;\n// Visible, never silent: shows in n8n execution log. Add an Email/Slack node here for alerts.\nconsole.error(`[LendLoop automation FAILED] workflow=${e.workflow?.name} node=${e.execution?.lastNodeExecuted} error=${e.execution?.error?.message}`);\nreturn [{ json: { alerted: true } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Log failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
